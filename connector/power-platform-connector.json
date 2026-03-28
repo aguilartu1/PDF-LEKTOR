@@ -1,0 +1,165 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "PDF-LEKTOR",
+    "description": "Extrae información de archivos PDF usando IA (Claude). Compatible con Copilot Studio y Power Automate.",
+    "version": "1.0"
+  },
+  "host": "TU-APP.azurecontainerapps.io",
+  "basePath": "/",
+  "schemes": ["https"],
+  "consumes": ["application/json"],
+  "produces": ["application/json"],
+  "securityDefinitions": {
+    "Bearer": {
+      "type": "apiKey",
+      "in": "header",
+      "name": "Authorization",
+      "description": "Ingresa: Bearer TU_TOKEN_SECRETO"
+    }
+  },
+  "security": [{ "Bearer": [] }],
+  "paths": {
+    "/api/v1/extract/base64": {
+      "post": {
+        "summary": "Extraer datos de un PDF",
+        "description": "Envía un PDF codificado en Base64 con un formato o prompt, y recibe los datos extraídos como JSON.",
+        "operationId": "ExtractPDF",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "required": ["pdf_base64"],
+              "properties": {
+                "pdf_base64": {
+                  "type": "string",
+                  "description": "Contenido del PDF codificado en Base64",
+                  "x-ms-summary": "PDF en Base64"
+                },
+                "filename": {
+                  "type": "string",
+                  "description": "Nombre original del archivo PDF",
+                  "x-ms-summary": "Nombre del archivo",
+                  "default": "document.pdf"
+                },
+                "format_name": {
+                  "type": "string",
+                  "description": "Nombre de un formato de salida guardado (ej: factura_powerautomate)",
+                  "x-ms-summary": "Nombre del formato"
+                },
+                "prompt": {
+                  "type": "string",
+                  "description": "Instrucción libre para la IA (si no se usa format_name)",
+                  "x-ms-summary": "Prompt libre"
+                },
+                "save_result": {
+                  "type": "boolean",
+                  "description": "Guardar el resultado en almacenamiento",
+                  "x-ms-summary": "Guardar resultado",
+                  "default": true
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Datos extraídos exitosamente",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "id":             { "type": "string", "x-ms-summary": "ID del resultado" },
+                "filename":       { "type": "string", "x-ms-summary": "Nombre del archivo" },
+                "format_name":    { "type": "string", "x-ms-summary": "Formato usado" },
+                "extracted_data": { "type": "object", "x-ms-summary": "Datos extraídos" },
+                "pages_processed":{ "type": "integer","x-ms-summary": "Páginas procesadas" },
+                "timestamp":      { "type": "string", "x-ms-summary": "Fecha y hora" },
+                "saved_to":       { "type": "string", "x-ms-summary": "Ruta guardada" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/formats/": {
+      "get": {
+        "summary": "Listar formatos de salida",
+        "operationId": "ListFormats",
+        "responses": {
+          "200": {
+            "description": "Lista de formatos",
+            "schema": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    },
+    "/api/v1/formats/{name}": {
+      "get": {
+        "summary": "Obtener un formato de salida",
+        "operationId": "GetFormat",
+        "parameters": [
+          { "in": "path", "name": "name", "required": true, "type": "string", "x-ms-summary": "Nombre del formato" }
+        ],
+        "responses": {
+          "200": { "description": "Formato encontrado", "schema": { "type": "object" } }
+        }
+      },
+      "post": {
+        "summary": "Crear un formato de salida",
+        "operationId": "CreateFormat",
+        "parameters": [
+          { "in": "path", "name": "name", "required": true, "type": "string", "x-ms-summary": "Nombre del formato" },
+          {
+            "in": "body", "name": "body", "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "description": { "type": "string" },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "description": { "type": "string" },
+                      "type":        { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "201": { "description": "Formato creado", "schema": { "type": "object" } }
+        }
+      }
+    },
+    "/api/v1/extract/results": {
+      "get": {
+        "summary": "Listar resultados almacenados",
+        "operationId": "ListResults",
+        "parameters": [
+          { "in": "query", "name": "date", "type": "string", "description": "Filtrar por fecha YYYY-MM-DD", "x-ms-summary": "Fecha" }
+        ],
+        "responses": {
+          "200": { "description": "Lista de resultados", "schema": { "type": "array", "items": { "type": "object" } } }
+        }
+      }
+    },
+    "/api/v1/extract/results/{result_id}": {
+      "get": {
+        "summary": "Obtener un resultado por ID",
+        "operationId": "GetResult",
+        "parameters": [
+          { "in": "path", "name": "result_id", "required": true, "type": "string", "x-ms-summary": "ID del resultado" }
+        ],
+        "responses": {
+          "200": { "description": "Resultado encontrado", "schema": { "type": "object" } }
+        }
+      }
+    }
+  }
+}

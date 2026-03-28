@@ -62,6 +62,38 @@ class ExtractionResult(BaseModel):
     )
 
 
+class Base64ExtractionRequest(BaseModel):
+    """
+    Request body for the Copilot Studio / Power Automate friendly endpoint.
+    The PDF is passed as a Base64-encoded string inside a JSON body,
+    avoiding multipart/form-data which those platforms handle poorly.
+    """
+
+    pdf_base64: str = Field(
+        ...,
+        description="PDF file content encoded as Base64",
+    )
+    filename: str = Field(
+        default="document.pdf",
+        description="Original filename (used for labelling stored results)",
+        example="factura_noviembre.pdf",
+    )
+    format_name: Optional[str] = Field(
+        default=None,
+        description="Name of a saved output format. Takes precedence over prompt when provided.",
+        example="factura_powerautomate",
+    )
+    prompt: Optional[str] = Field(
+        default=None,
+        description="Free-form extraction instruction (used when format_name is not provided).",
+        example="Extract invoice number, date, and total amount.",
+    )
+    save_result: bool = Field(
+        default=True,
+        description="Whether to persist the result to storage",
+    )
+
+
 class ErrorResponse(BaseModel):
     detail: str
     error_type: str
