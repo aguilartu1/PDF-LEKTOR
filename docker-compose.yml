@@ -1,0 +1,13 @@
+version: "3.9"
+
+services:
+  pdf-lektor:
+    build: .
+    container_name: pdf-lektor
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./storage:/app/storage
+    restart: unless-stopped
