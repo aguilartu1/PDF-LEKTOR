@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes.extract import router as extract_router
+from app.api.routes.formats import router as formats_router
 
 app = FastAPI(
     title="PDF-LEKTOR",
@@ -63,6 +64,7 @@ async def auth_middleware(request: Request, call_next):
 # Routes
 # ---------------------------------------------------------------------------
 app.include_router(extract_router, prefix="/api/v1")
+app.include_router(formats_router, prefix="/api/v1")
 
 
 @app.get("/", tags=["Health"])

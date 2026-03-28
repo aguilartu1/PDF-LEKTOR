@@ -1,10 +1,12 @@
 import uuid
 from datetime import datetime
+from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 
 from app.models.schemas import ExtractionResult
 from app.services.ai_service import extract_with_ai
+from app.services.format_service import build_prompt_from_format, get_format
 from app.services.pdf_service import extract_text_from_pdf
 from app.services.storage_service import get_result, list_results, save_result
 
@@ -17,14 +19,27 @@ MAX_PDF_BYTES = int(__import__("os").getenv("MAX_PDF_SIZE_MB", "20")) * 1024 * 1
     "/",
     response_model=ExtractionResult,
     summary="Extract information from a PDF using AI",
-    response_description="Extracted data as a JSON object",
+    response_description="Extracted data as a JSON object shaped by the chosen format",
 )
 async def extract_from_pdf(
     file: UploadFile = File(..., description="PDF file to process"),
-    prompt: str = Form(
-        ...,
-        description="Natural-language instruction telling the AI what to extract",
-        example="Extract: invoice number, issue date, due date, total amount, and vendor name.",
+    format_name: Optional[str] = Form(
+        default=None,
+        description=(
+            "Name of a saved output format. "
+            "When provided the prompt is built automatically from the format's field definitions. "
+            "Use POST /api/v1/formats/{name} to create formats."
+        ),
+        example="factura_powerautomate",
+    ),
+    prompt: Optional[str] = Form(
+        default=None,
+        description=(
+            "Free-form extraction instruction. "
+            "Required when format_name is not supplied. "
+            "When format_name IS supplied this acts as additional instructions appended to the auto-generated prompt."
+        ),
+        example="Also extract the payment terms if present.",
     ),
     save_result_flag: bool = Form(
         default=True,
@@ -32,7 +47,32 @@ async def extract_from_pdf(
         description="Set to false to skip persisting the result to disk",
     ),
 ):
-    # Validate file type
+    # -----------------------------------------------------------------------
+    # Resolve prompt
+    # -----------------------------------------------------------------------
+    resolved_format_name: Optional[str] = None
+    resolved_prompt: str
+
+    if format_name:
+        fmt = get_format(format_name)
+        if fmt is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Output format '{format_name}' not found. Create it first at POST /api/v1/formats/{format_name}",
+            )
+        resolved_format_name = format_name
+        resolved_prompt = build_prompt_from_format(fmt, extra_instructions=prompt or "")
+    elif prompt:
+        resolved_prompt = prompt
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide either 'format_name' (a saved output format) or 'prompt' (free-form instruction).",
+        )
+
+    # -----------------------------------------------------------------------
+    # Validate & read PDF
+    # -----------------------------------------------------------------------
     if file.content_type not in ("application/pdf", "application/octet-stream"):
         if not (file.filename or "").lower().endswith(".pdf"):
             raise HTTPException(
@@ -45,7 +85,7 @@ async def extract_from_pdf(
     if len(content) > MAX_PDF_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"PDF exceeds the maximum allowed size of {MAX_PDF_BYTES // (1024*1024)} MB.",
+            detail=f"PDF exceeds the maximum allowed size of {MAX_PDF_BYTES // (1024 * 1024)} MB.",
         )
 
     if len(content) == 0:
@@ -54,7 +94,9 @@ async def extract_from_pdf(
             detail="The uploaded file is empty.",
         )
 
+    # -----------------------------------------------------------------------
     # Extract text from PDF
+    # -----------------------------------------------------------------------
     try:
         pdf_text, page_count = extract_text_from_pdf(content)
     except Exception as exc:
@@ -69,24 +111,24 @@ async def extract_from_pdf(
             detail="No readable text found in the PDF. The file may be scanned/image-only.",
         )
 
+    # -----------------------------------------------------------------------
     # Call AI
+    # -----------------------------------------------------------------------
     try:
-        extracted_data = extract_with_ai(pdf_text, prompt)
+        extracted_data = extract_with_ai(pdf_text, resolved_prompt)
     except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        )
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"AI service error: {exc}",
-        )
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"AI service error: {exc}")
 
+    # -----------------------------------------------------------------------
+    # Build & persist result
+    # -----------------------------------------------------------------------
     result = ExtractionResult(
         id=str(uuid.uuid4()),
         filename=file.filename or "unknown.pdf",
-        prompt=prompt,
+        format_name=resolved_format_name,
+        prompt_used=resolved_prompt,
         extracted_data=extracted_data,
         pages_processed=page_count,
         timestamp=datetime.utcnow(),
@@ -100,21 +142,17 @@ async def extract_from_pdf(
     return result
 
 
-@router.get(
-    "/results",
-    summary="List stored extraction results",
-)
-async def list_stored_results(date: str | None = None):
-    """
-    Returns metadata for all stored results, optionally filtered by date (YYYY-MM-DD).
-    """
+# ---------------------------------------------------------------------------
+# Stored results
+# ---------------------------------------------------------------------------
+
+@router.get("/results", summary="List stored extraction results")
+async def list_stored_results(date: Optional[str] = None):
+    """Returns metadata for all stored results, optionally filtered by date (YYYY-MM-DD)."""
     return list_results(date)
 
 
-@router.get(
-    "/results/{result_id}",
-    summary="Retrieve a stored extraction result by ID",
-)
+@router.get("/results/{result_id}", summary="Retrieve a stored extraction result by ID")
 async def get_stored_result(result_id: str):
     result = get_result(result_id)
     if result is None:
